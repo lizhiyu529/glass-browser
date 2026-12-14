@@ -50,9 +50,7 @@ def request(method, path, payload=None):
 
 def iter_files(root):
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [
-            d for d in dirnames if d not in SKIP_DIRS and not d.startswith(".git")
-        ]
+        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS and d != ".git"]
         for name in filenames:
             if name in SKIP_FILES:
                 continue

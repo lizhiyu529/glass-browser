@@ -1,0 +1,109 @@
+name: Build APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+# Never spend cloud minutes on a build that a newer push already replaced.
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  APP_NAME: "Glass"
+  APP_ID: "com.lizhiyu.glassbrowser"
+  FLUTTER_VERSION: "3.50.3"
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      # AGP lint links against JDK 21 (SequencedCollection); on 17 it dies with
+      # NoSuchMethodError. Zulu ships a prebuilt JDK, so no toolchain download.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: '21'
+
+      # A pinned SDK version lets the pub/Gradle caches actually hit; `channel:
+      # stable` would silently roll to a new version and invalidate them.
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+          cache-key: flutter-${{ runner.os }}-${{ env.FLUTTER_VERSION }}
+
+      - name: Cache Gradle and pub
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.pub-cache
+          key: gradle-${{ runner.os }}-${{ hashFiles('pubspec.yaml', 'pubspec.lock') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Show versions
+        run: |
+          flutter --version
+          java -version
+
+      - name: Scaffold Android platform
+        run: |
+          flutter create --platforms=android --org com.lizhiyu .
+          rm -rf test
+
+      - name: Apply app identity, SDK levels, icon, signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: bash tool/android_setup.sh
+
+      # Errors must stop here rather than half-way through Gradle.
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      - name: Build signed release APK
+        run: |
+          flutter build apk --release \
+            --target-platform android-arm64 \
+            --split-per-abi \
+            --no-tree-shake-icons
+
+      - name: Collect
+        run: |
+          set -e
+          mkdir -p out
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk \
+            out/glass-browser-arm64-v8a.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: glass-browser-apk
+          path: out/glass-browser-arm64-v8a.apk
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk
+          name: Glass Browser — Liquid Glass (arm64-v8a)
+          body: |
+            Liquid glass browser. Package `com.lizhiyu.glassbrowser`.
+
+            - ABI arm64-v8a, minSdk 24 (Android 7.0+)
+            - Fixed release signing: updates keep installing over each other
+            - Multi-tab WebView with glass address pill and toolbar
+            - Build #${{ github.run_number }}
+          files: out/glass-browser-arm64-v8a.apk
+          fail_on_unmatched_files: true
