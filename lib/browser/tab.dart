@@ -2,7 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' show Color;
 import 'package:webview_flutter/webview_flutter.dart';
 
-import '../url_input.dart';
+import 'url_input.dart';
 
 /// One browser tab. Owns exactly one [WebViewController] for its whole life so
 /// switching tabs never reloads the page.
